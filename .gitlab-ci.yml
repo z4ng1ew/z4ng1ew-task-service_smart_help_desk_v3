@@ -1,0 +1,130 @@
+# .gitlab-ci.yml
+stages:
+  - build
+  # - test
+  # - deploy  - После 20
+
+variables:
+  DOCKER_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  KUBE_NAMESPACE: smart-helpdesk
+
+# Кэшируем зависимости
+cache:
+  paths:
+    - .pytest_cache/
+
+# ============ ЭТАП СБОРКИ ============
+build:
+  image: docker:26.1.3
+  services:
+    - docker:26.1.3-dind
+  stage: build
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - echo "Сборка образа..."
+    - docker build -t $DOCKER_IMAGE .
+    - echo "Пуш образа..."
+    - docker push $DOCKER_IMAGE
+  only:
+    - main
+
+
+
+
+
+# После 20
+# # ============ ЭТАП ТЕСТИРОВАНИЯ ============
+# test:
+#   image: python:3.12-slim
+#   services:
+#     # Запускаем MongoDB для тестов
+#     - name: mongo:7
+#       alias: mongo
+#     # --- ДОБАВЛЯЕМ task-service КАК СЕРВИС ---
+#     - name: $DOCKER_IMAGE # <-- ИМЯ ОБРАЗА, СОБРАННОГО НА ЭТАПЕ build
+#       alias: task-service-api # <-- АЛИАС, ПО КОТОРОМУ МОЖНО ОБРАЩАТЬСЯ К СЕРВИСУ ИЗ ТЕСТОВ
+#   # --- КОНЕЦ ДОБАВЛЕНИЯ ---
+#   stage: test
+#   before_script:
+#     # --- ДОБАВЛЯЕМ УСТАНОВКУ curl ---
+#     - apt-get update && apt-get install -y curl
+#     # --- КОНЕЦ ДОБАВЛЕНИЯ ---
+#     - pip install -r requirements.txt
+#     - pip install pytest-asyncio httpx
+#   script:
+#     # --- ИЗМЕНЯЕМ api_base_url В ТЕСТАХ ---
+#     # Перед запуском тестов заменяем localhost:8000 на task-service-api:8000
+#     # Это можно сделать через переменную окружения
+#     - export API_BASE_URL=http://task-service-api:8000
+#     # --- ДОБАВЛЯЕМ ОЖИДАНИЕ ГОТОВНОСТИ task-service-api с диагностикой ---
+#     # Простой скрипт ожидания доступности порта 8000 на task-service-api
+#     - |
+#       echo "Waiting for task-service-api to be ready..."
+#       timeout=30
+#       while ! curl -s http://task-service-api:8000/health >/dev/null; do
+#         # --- ДОБАВЛЕНО: Выводим логи контейнера task-service-api для диагностики ---
+#         echo "task-service-api not ready yet, checking logs for errors..."
+#         # Выводим последние 20 строк логов контейнера task-service-api
+#         # docker logs может не работать напрямую в CI/CD, но можно попробовать
+#         # docker logs $(docker ps -q -f name=task-service-api) 2>&1 | tail -n 20 || echo "Could not get logs"
+#         # Альтернатива: попробуем получить статус пода, если это Kubernetes внутри GitLab Runner
+#         # Но в GitLab CI/CD services это не Kubernetes Pod, а Docker container
+#         # Поэтому лучше просто продолжать ждать и надеяться, что сервис сам выведет ошибку в stdout
+#         # --- КОНЕЦ ДОБАВЛЕНИЯ ---
+#         timeout=$((timeout - 1))
+#         if [ $timeout -le 0 ]; then
+#           echo "Timeout waiting for task-service-api"
+#           # --- ДОБАВЛЕНО: Финальная диагностика ---
+#           echo "Final check: Trying to get any response from task-service-api:8000..."
+#           curl -v http://task-service-api:8000/health || echo "No response from task-service-api:8000"
+#           echo "Check if task-service-api container is running:"
+#           # В GitLab CI/CD сложно получить точный статус services, но можно попробовать
+#           # ping или nc для проверки доступности хоста
+#           if command -v nc >/dev/null 2>&1; then
+#             nc -zv task-service-api 8000 || echo "Port 8000 is not open on task-service-api"
+#           else
+#             echo "nc (netcat) not available for port check"
+#           fi
+#           # --- КОНЕЦ ДОБАВЛЕНИЯ ---
+#           exit 1
+#         fi
+#         echo "task-service-api not ready yet, waiting 1 second..."
+#         sleep 1
+#       done
+#       echo "task-service-api is ready!"
+#     # --- КОНЕЦ ИЗМЕНЕНИЯ ---
+#     # УБРАЛИ --api-base-url=... из команды pytest
+#     - python -m pytest tests/ -v --cov=. --cov-report=xml
+#     # --- КОНЕЦ ИЗМЕНЕНИЯ ---
+#   artifacts:
+#     reports:
+#       coverage_report:
+#         coverage_format: cobertura
+#         path: coverage.xml
+#   # --- ДОБАВЛЯЕМ ЗАВИСИМОСТЬ ОТ build ---
+#   # Тесты зависят от этапа build, чтобы образ был готов
+#   needs:
+#     - job: build
+#       artifacts: false # Нам не нужны артефакты из build, только образ
+#   # --- КОНЕЦ ДОБАВЛЕНИЯ ---
+
+
+
+
+# deploy:
+#   stage: deploy
+#   script:
+#     - echo "Настройка kubectl..."
+#     - mkdir -p /root/.kube
+
+#     - echo "$KUBE_CONFIG" | base64 -d > /root/.kube/config
+#     - chmod 600 /root/.kube/config
+#     - echo "Деплой в k3s..."
+#     - kubectl config set-context --current --namespace=$KUBE_NAMESPACE
+#     - kubectl apply -f k8s/deployment.yaml
+#     - kubectl rollout status deployment/task-service --timeout=60s
+#   only:
+#     - main
+#   environment:
+#     name: production

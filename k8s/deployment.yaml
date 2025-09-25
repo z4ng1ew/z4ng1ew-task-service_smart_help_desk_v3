@@ -1,0 +1,51 @@
+# k8s/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: task-service-deployment
+  labels:
+    app: task-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: task-service
+  template:
+    metadata:
+      labels:
+        app: task-service
+    spec:
+      containers:
+      - name: task-service
+        # --- ИЗМЕНЕНО ---
+        # ЗАМЕНИТЕ на ваш реальный образ из Docker Hub
+        image: zangievmovsar/task-service:latest
+        # --- КОНЕЦ ИЗМЕНЕНИЙ ---
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        # --- ИЗМЕНЕНО ---
+        # Убедитесь, что имя сервиса и порт совпадают с предоставленным MongoDB
+        # Например, если организаторы дали сервис mongodb.default.svc.cluster.local:27017
+        - name: MONGO_URI
+          value: "mongodb://mongodb-service:27017/taskdb" 
+        # --- КОНЕЦ ИЗМЕНЕНИЙ ---
+        # Добавьте другие переменные окружения, если они используются
+        # - name: JWT_SECRET_KEY
+        #   valueFrom:
+        #     secretKeyRef:
+        #       name: task-service-secrets
+        #       key: jwt-secret-key
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 10

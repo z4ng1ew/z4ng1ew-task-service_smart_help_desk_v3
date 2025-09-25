@@ -1,0 +1,29 @@
+# k8s/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: task-service-ingress
+  annotations:
+    # --- ИЗМЕНЕНО ---
+    # rewrite-target перенаправляет /api/v1/tasks/path -> /path внутри сервиса
+    # Это важно, если ваше FastAPI приложение ожидает запросы на /api/v1/tasks/**
+    # Если ваше приложение запущено без префикса, нужно перенаправлять корень
+    # Пример: запрос /api/v1/tasks/ -> внутрь сервиса на /
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    # --- КОНЕЦ ИЗМЕНЕНИЙ ---
+spec:
+  rules:
+  # --- ИЗМЕНЕНО ---
+  # Используем реальный домен, предоставленный организаторами
+  - host: 1337ops.h2.codecrafting.ru
+    http:
+      paths:
+      # Путь к API task-service
+      - path: /api/v1/tasks(/|$)(.*) # Capturing group для rewrite-target
+        pathType: Prefix
+        backend:
+          service:
+            name: task-service
+            port:
+              number: 80
+  # --- КОНЕЦ ИЗМЕНЕНИЙ ---

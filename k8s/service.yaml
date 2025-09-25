@@ -1,0 +1,15 @@
+# k8s/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-service
+  labels:
+    app: task-service
+spec:
+  selector:
+    app: task-service
+  ports:
+    - protocol: TCP
+      port: 80 # Порт сервиса внутри кластера
+      targetPort: 8000 # Порт контейнера
+  type: ClusterIP # Внутренний доступ в кластере
